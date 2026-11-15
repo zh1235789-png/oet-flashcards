@@ -118,3 +118,58 @@ test('重要度: 初めてロールプレイを開くと☆☆☆の先頭・☆
   a.$('applySelection("rp:13"); rebuildOrder(); render()');   // 描画で落ちない
   assert.equal(a.$('state.rp'), '13');
 });
+
+// ---- 🎭 今日のロールプレイ ----
+const on = (day) => assertLoads({ today: day + 'T09:00:00+09:00' });
+
+test('今日のロールプレイ: 記録が無ければ☆の多い順の先頭1枚', () => {
+  const a = on('2026-11-15');
+  assert.equal(a.rpDailyPick({}, '2026-11-15'), norm(a.$('RP_SORTED'))[0].id);
+  assert.equal(a.rpImp(a.rpDailyPick({}, '2026-11-15')), 3);
+});
+
+test('今日のロールプレイ: 言えたら翌日は次のカード、✗は翌日も同じカード', () => {
+  const a = on('2026-11-16');
+  const ids = norm(a.$('RP_SORTED')).map(r => r.id);
+  assert.equal(a.rpDailyPick({ [ids[0]]: { ok: '2026-11-15', ts: 1 } }, '2026-11-16'), ids[1]);
+  const ng = { [ids[0]]: { ok: '', ng: '2026-11-15', ts: 1 } };
+  assert.equal(a.rpDailyPick(ng, '2026-11-16'), ids[0]);
+  assert.ok(norm(a.rpDailyStatus(ng, '2026-11-16')).carried);
+});
+
+test('今日のロールプレイ: 通しで言えたら同じ日に次のカードへ進め、開き直しても続きのまま', () => {
+  const a = on('2026-11-15');
+  const ids = norm(a.$('RP_SORTED')).map(r => r.id);
+  assert.equal(a.todayRpId(), ids[0]);
+  a.nextRpDaily();                       // 言う前は進めない
+  assert.equal(a.todayRpId(), ids[0]);
+  a.recordRpDaily(ids[0], true);
+  assert.equal(norm(a.$('state.rpDaily'))[ids[0]].ok, '2026-11-15');
+  a.nextRpDaily();
+  assert.equal(a.todayRpId(), ids[1]);
+  a.recordRpDaily(ids[1], false);
+  assert.equal(norm(a.$('state.rpDaily'))[ids[1]].ng, '2026-11-15');
+  a.recordRpDaily(ids[5], true);         // 今日出していないカードは記録しない
+  assert.ok(!(ids[5] in norm(a.$('state.rpDaily'))));
+  const b = assertLoads({ today: '2026-11-15T21:00:00+09:00', storage: { oet_flashcards_v1: a.$('store.get(LS_KEY)') } });
+  assert.equal(b.todayRpId(), ids[1]);
+  // 翌日：1枚目は言えたので外れ、2枚目（✗）が出る
+  const c = assertLoads({ today: '2026-11-16T07:00:00+09:00', storage: { oet_flashcards_v1: a.$('store.get(LS_KEY)') } });
+  assert.equal(c.todayRpId(), ids[1]);
+  assert.equal(c.rpRoundNow(), 0);
+});
+
+test('今日のロールプレイ: 全部言えたら言えた日が古いものから戻る・同期とリセット', () => {
+  const a = on('2026-12-31');
+  const ids = norm(a.$('RP_SORTED')).map(r => r.id);
+  const rec = {};
+  ids.forEach((id, n) => { rec[id] = { ok: n === 9 ? '2026-11-01' : '2026-12-01', ts: n }; });
+  assert.equal(a.rpDailyPick(rec, '2026-12-31'), ids[9]);
+  const doc = norm(a.syncDoc());
+  assert.ok(doc.rpDaily && doc.rpRound);
+  a.$('state.rpDaily = {}; state.ts = {}');
+  a.mergeRemote({ rpDaily: { '05': { ok: '2026-12-30', ts: Date.now() } }, rpRound: { d: '2026-12-31', n: 0 } });
+  assert.equal(norm(a.$('state.rpDaily'))['05'].ok, '2026-12-30');
+  a.$('document.getElementById("resetBtn")');   // 描画・関数が落ちないこと
+  a.$('render(); renderRpDailyBar()');
+});
