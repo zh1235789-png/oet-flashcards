@@ -93,3 +93,28 @@ test('下のタブ: 次に開いたときは最後に開いていたタブ・カ
   c.openTab('rp');
   assert.equal(c.$('state.rp'), '14', 'ロールプレイの続きが消えた');
 });
+
+test('重要度: 24枚すべてに0〜3と理由があり、一覧は☆の多い順', () => {
+  const a = app();
+  const imp = norm(a.$('RP_IMP'));
+  for (const r of norm(a.$('ROLEPLAYS'))) {
+    assert.ok(imp[r.id], `Card${r.id} に重要度がない`);
+    assert.ok([0, 1, 2, 3].includes(imp[r.id][0]) && imp[r.id][1], `Card${r.id} の重要度が不正`);
+  }
+  const order = norm(a.$('RP_SORTED')).map(r => imp[r.id][0]);
+  assert.deepEqual(order, order.slice().sort((x, y) => y - x));
+  const opts = a.$('RP_OPTS');
+  assert.ok(opts.indexOf('Card05') < opts.indexOf('Card02'), '☆☆☆が☆なしより後');
+  assert.match(opts, /☆☆☆ Card05/);
+});
+
+test('重要度: 初めてロールプレイを開くと☆☆☆の先頭・☆の表記', () => {
+  const a = assertLoads({ today: '2026-10-21T09:00:00+09:00' });
+  a.openTab('rp');
+  assert.equal(a.$('state.rp'), norm(a.$('RP_SORTED'))[0].id);
+  assert.equal(a.rpImp(a.$('state.rp')), 3);
+  assert.equal(a.rpStars(0), '☆なし');
+  assert.equal(a.rpStars(3), '☆☆☆');
+  a.$('applySelection("rp:13"); rebuildOrder(); render()');   // 描画で落ちない
+  assert.equal(a.$('state.rp'), '13');
+});

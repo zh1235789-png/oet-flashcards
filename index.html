@@ -118,6 +118,11 @@
   .daily-bar .sub { color: var(--text-sub); font-size: 0.78rem; }
   .daily-bar .btn { margin-left: auto; padding: 6px 12px; }
   .daily-bar.done { background: #dcfce7; color: #166534; }
+  .rp-imp { font-size: 0.8rem; line-height: 1.5; padding: 6px 10px; border-radius: 8px; margin: 0 0 10px;
+    background: var(--bg); color: var(--text-sub); }
+  .rp-imp b { color: var(--text); }
+  .rp-imp.imp3 { background: #fef3c7; color: #92400e; }
+  .rp-imp.imp3 b { color: #92400e; }
   .carry-tag {
     display: inline-block; margin-bottom: 10px; font-size: 0.7rem; font-weight: 600;
     background: #fef3c7; color: #92400e; padding: 3px 9px; border-radius: 999px;
@@ -1190,6 +1195,41 @@ const ROLEPLAYS = [
     ] },
 ];
 
+// ---- ロールプレイの重要度（どれから覚えるか・2026-11-15） ----
+// 3＝☆☆☆まず覚える／2＝☆☆／1＝☆／0＝☆なし（後回しでよい）。
+// 決め方：本番で出やすい場面（怒る家族・悪い知らせ・感情）× 自分の採点で崩れたカードを上に、
+// 点が安定しているカード・ほかのカードで同じ型を練習できるものを下に。根拠は採点記録（Obsidian）。
+const RP_IMP = {
+  "05": [3, "締め4パーツが自然に揃う唯一のカード。まだ一度も録音していない"],
+  "13": [3, "怒る家族は本番で頻出。前回は痛み止めを足せない理由を言わなかった"],
+  "14": [3, "悪い知らせの告知は本番で頻出。前置きの一言（warning shot）が丸ごと抜けた"],
+  "22": [3, "妻の死の話を検査値の説明で返した（R2/S2）。結果説明＋死別への共感"],
+  "03": [2, "悪い知らせ（悪性の疑い）。再録でR3/S4に上がったので型を保つ"],
+  "04": [2, "不安な親。内容の誤り（grow out of・食物回避）が2回続いた"],
+  "06": [2, "安心しない親。初回のS=1は全31本で最低（再録でS3）"],
+  "08": [2, "生活習慣の説得は本番で頻出。うまくいったスモールステップの型を残す"],
+  "15": [2, "術後の不安な親。話速52w/mで最遅、referが崩れる"],
+  "21": [2, "薬の回収。7年飲んだ薬への怒りを一度も受け止めなかった"],
+  "23": [2, "不安な親＋セカンドオピニオン。低血糖の対応で臨床の誤りがあった"],
+  "01": [1, "吸入の指導。病歴・締めの失点は04・08で練習できる"],
+  "09": [1, "治療を渋る患者。説得の型は08と同じ"],
+  "11": [1, "再録でR3/S3。薬の説明が抜けた所だけ確認"],
+  "18": [1, "術後リハビリの不安。15と同じ型"],
+  "20": [1, "守秘義務。断る型が機能済み（R3/S4）"],
+  "24": [1, "要求を断る。型は機能済み。symptomを言い換えられるかだけ確認"],
+  "02": [0, "R2/S3で良好。ここから学べることが最も少ない"],
+  "07": [0, "病歴を取らない失点は04で確認できる"],
+  "10": [0, "R3/S3。CPAPの語を紙に書けば足りる"],
+  "12": [0, "R3/S3。壊血病は本番で出にくい"],
+  "16": [0, "R3/S3で安定"],
+  "17": [0, "R3/S4。点の高いカード"],
+  "19": [0, "05と同じ帯状疱疹。05を覚えれば足りる"],
+};
+function rpImp(id) { return (RP_IMP[id] || [0, ""])[0]; }
+function rpStars(n) { return n ? "☆".repeat(n) : "☆なし"; }
+// 重要度の高い順（同じならカード番号順）
+const RP_SORTED = ROLEPLAYS.slice().sort((a, b) => rpImp(b.id) - rpImp(a.id) || (a.id < b.id ? -1 : 1));
+
 const LS_KEY = "oet_flashcards_v1";
 
 // Safariプライベートブラウズ・data: URL 等では localStorage へのアクセス自体が
@@ -1212,6 +1252,7 @@ let state = {
   ts: {},      // cardKey -> 最後に印を付けた時刻（端末間同期のマージに使う）
   resetAt: 0,  // リセットした時刻。これより古い印は同期時に捨てる
   daily: {},   // 📌今日の5フレーズの記録。cardKey -> { ok: 言えた日, ng: 言えなかった日, ts }
+  dailyRound: { d: "", n: 0, ts: 0 },   // 今日何セット目か（5つ言えたら「次の5つへ」で n を進める。日が変われば0）
 };
 
 function cardKey(c) { return c.cat + "::" + c.jp; }
@@ -1223,6 +1264,7 @@ function loadState() {
       state.known = saved.known || {}; state.review = saved.review || {};
       state.ts = saved.ts || {}; state.resetAt = saved.resetAt || 0;
       state.daily = saved.daily || {};
+      if (saved.dailyRound && typeof saved.dailyRound.n === "number") state.dailyRound = saved.dailyRound;
       // 同期を入れる前に付けた印には時刻が無い。1回だけ現在時刻を入れて土俵に載せる。
       for (const k of [...Object.keys(state.known), ...Object.keys(state.review)]) {
         if (!state.ts[k]) state.ts[k] = Date.now();
@@ -1231,7 +1273,7 @@ function loadState() {
   } catch (e) {}
 }
 function saveState() {
-  store.set(LS_KEY, JSON.stringify({ known: state.known, review: state.review, ts: state.ts, resetAt: state.resetAt, daily: state.daily }));
+  store.set(LS_KEY, JSON.stringify({ known: state.known, review: state.review, ts: state.ts, resetAt: state.resetAt, daily: state.daily, dailyRound: state.dailyRound }));
 }
 
 // ============ 端末間同期（GitHubの非公開Gist） ============
@@ -1254,7 +1296,7 @@ async function gh(path, opts = {}) {
   return res.status === 204 ? null : res.json();
 }
 function syncDoc() {
-  return { v: 1, resetAt: state.resetAt || 0, known: state.known, review: state.review, ts: state.ts, daily: state.daily };
+  return { v: 1, resetAt: state.resetAt || 0, known: state.known, review: state.review, ts: state.ts, daily: state.daily, dailyRound: state.dailyRound };
 }
 // カード単位で「印を付けた時刻が新しい方」を採用する。
 // 同じカードを両方の端末で触っても、あとから触った方が残る。
@@ -1262,6 +1304,7 @@ function mergeRemote(R) {
   if (!R || (!R.known && !R.review && !R.daily)) return;
   const resetAt = Math.max(state.resetAt || 0, R.resetAt || 0);
   state.daily = mergeDaily(state.daily, R.daily, resetAt);
+  state.dailyRound = mergeRound(state.dailyRound, R.dailyRound);
   const mine = { known: state.known, review: state.review, ts: state.ts };
   const theirs = { known: R.known || {}, review: R.review || {}, ts: R.ts || {} };
   const known = {}, review = {}, ts = {};
@@ -1286,6 +1329,14 @@ function mergeDaily(mine, theirs, resetAt) {
     if (win && (win.ts || 0) >= (resetAt || 0)) out[k] = win;
   }
   return out;
+}
+// 何セット目かは、新しい日付の方・同じ日なら進んでいる方を採用する
+function mergeRound(a, b) {
+  const ok = (x) => x && typeof x.n === "number" && typeof x.d === "string";
+  if (!ok(b)) return ok(a) ? a : { d: "", n: 0, ts: 0 };
+  if (!ok(a)) return b;
+  if (a.d !== b.d) return a.d > b.d ? a : b;
+  return b.n > a.n ? b : a;
 }
 async function syncNow() {
   if (!SY.token) return;
@@ -1340,41 +1391,51 @@ function localDate(d = new Date()) {
 function dailyPool() {
   return CARDS.map((c, i) => i).filter(i => CARDS[i].cat === DAILY_CAT && !/^\(/.test(CARDS[i].en));
 }
-// その日の5つ（CARDSの添字）。記録だけから決まるので、端末が違っても同じ5つになる（純粋関数）
-function dailyPick(daily, today) {
+// その日に出す順番の全体（CARDSの添字）。記録だけから決まるので、端末が違っても同じ並びになる（純粋関数）
+function dailyList(daily, today) {
   const rec = (i) => (daily || {})[cardKey(CARDS[i])] || {};
   const pool = dailyPool();
   const learned = (i) => rec(i).ok && rec(i).ok < today;   // 前日までに言えた
   const fresh = pool.filter(i => !learned(i));               // 未習得・今日言えたもの（優先度の順）
   const old = pool.filter(learned).sort((a, b) => rec(a).ok < rec(b).ok ? -1 : rec(a).ok > rec(b).ok ? 1 : a - b);
-  return fresh.concat(old).slice(0, DAILY_N);
+  return fresh.concat(old);
 }
+// その日の round セット目（0始まり）の5つ。今日言えたものは今日のうちは並びに残るので、
+// 1セット目を言い終えてから「次の5つへ」を押すと、その続きの5つが出る
+function dailyPick(daily, today, round = 0) {
+  return dailyList(daily, today).slice(round * DAILY_N, (round + 1) * DAILY_N);
+}
+function dailyRoundOf(r, today) { return r && r.d === today ? r.n || 0 : 0; }
+function dailyRoundNow() { return dailyRoundOf(state.dailyRound, localDate()); }
 // 前の日に✗だったもの＝持ち越し（純粋関数）
 function dailyCarried(r, today) { return !!(r && r.ng && r.ng < today && !(r.ok && r.ok >= r.ng)); }
-function dailyStatus(daily, today) {
-  const picks = dailyPick(daily, today);
+function dailyStatus(daily, today, round = 0) {
+  const picks = dailyPick(daily, today, round);
   const rec = (i) => (daily || {})[cardKey(CARDS[i])] || {};
   return {
     picks,
     done: picks.filter(i => rec(i).ok === today).length,
     carried: picks.filter(i => dailyCarried(rec(i), today)).length,
+    round,
+    more: dailyList(daily, today).length > (round + 1) * DAILY_N,   // 次の5つがあるか
+    todayOk: dailyPool().filter(i => rec(i).ok === today).length,   // 今日言えた合計
   };
 }
 // ⭐最優先の全体の暗記進捗（純粋関数）。最後の印が✓＝暗記済み、✗＝まだ言えない、記録なし＝未着手
-function dailyOverall(daily, today) {
+function dailyOverall(daily, today, round = 0) {
   const pool = dailyPool();
   const rec = (i) => (daily || {})[cardKey(CARDS[i])] || {};
   const learned = pool.filter(i => rec(i).ok).length;
   const ng = pool.filter(i => !rec(i).ok && rec(i).ng).length;
   const total = pool.length, remaining = total - learned;
   // 今日まだ言えていない今日の5つ以外に、明日以降に回るぶん（毎日5つで最短何日か）
-  const leftToday = dailyStatus(daily, today).picks.filter(i => !rec(i).ok).length;
+  const leftToday = dailyStatus(daily, today, round).picks.filter(i => !rec(i).ok).length;
   const days = Math.ceil(Math.max(0, remaining - leftToday) / DAILY_N) + (leftToday ? 1 : 0);
   return { total, learned, ng, untouched: total - learned - ng, remaining, pct: total ? Math.round(learned / total * 100) : 0, days };
 }
 function renderOverall() {
   const box = document.getElementById("overallBox");
-  const o = dailyOverall(state.daily, localDate());
+  const o = dailyOverall(state.daily, localDate(), dailyRoundNow());
   const w = (n) => o.total ? (n / o.total * 100).toFixed(1) + "%" : "0%";
   box.innerHTML = `<div class="row"><b>📚 ⭐最優先フレーズの暗記</b><span class="sub" style="margin-left:auto">${o.pct}%</span></div>
     <div class="meter" role="img" aria-label="暗記済み ${o.learned} / ${o.total}"><i class="m-ok" style="width:${w(o.learned)}"></i><i class="m-ng" style="width:${w(o.ng)}"></i></div>
@@ -1385,27 +1446,43 @@ function renderOverall() {
 // 今日の5つに入っているカードに印を付けたら、どのモードからでも記録する
 function recordDaily(c, ok) {
   const today = localDate();
-  if (!dailyPick(state.daily, today).some(i => CARDS[i] === c)) return;
+  // 今日これまでに出したセット（1セット目〜今のセット）に入っているカードだけ記録する
+  const shown = dailyList(state.daily, today).slice(0, (dailyRoundNow() + 1) * DAILY_N);
+  if (!shown.some(i => CARDS[i] === c)) return;
   const k = cardKey(c), prev = state.daily[k] || {};
   state.daily[k] = ok ? { ok: today, ng: prev.ng || "", ts: Date.now() } : { ok: "", ng: today, ts: Date.now() };
 }
 let dailyDay = localDate();
 function renderDailyBar() {
   const bar = document.getElementById("dailyBar");
-  const st = dailyStatus(state.daily, localDate());
-  const all = st.done >= st.picks.length;
+  const st = dailyStatus(state.daily, localDate(), dailyRoundNow());
+  const all = st.picks.length > 0 && st.done >= st.picks.length;
+  const inToday = state.category === "daily";
   bar.className = "daily-bar" + (all ? " done" : "");
-  bar.innerHTML = `<b>📌 今日の5フレーズ</b><span>${all ? "🎉 完了" : "✓ " + st.done + " / " + st.picks.length}</span>` +
+  bar.innerHTML = `<b>📌 今日の5フレーズ${st.round ? `（${st.round + 1}セット目）` : ""}</b>` +
+    `<span>${all ? "🎉 完了" : "✓ " + st.done + " / " + st.picks.length}</span>` +
     (st.carried ? `<span class="sub">うち前回✗の持ち越し ${st.carried}</span>` : "") +
-    (state.category === "daily" ? "" : `<button class="btn" id="dailyGo">${all ? "見直す" : "始める"}</button>`);
+    (st.round ? `<span class="sub">今日 ✓ 合計 ${st.todayOk}</span>` : "") +
+    (!inToday ? `<button class="btn" id="dailyGo">${all ? "見直す" : "始める"}</button>`
+      : all && st.more ? `<button class="btn primary" id="dailyNext">次の5つへ ▶</button>` : "");
   const go = document.getElementById("dailyGo");
   if (go) go.addEventListener("click", () => openTab("today"));
+  const nx = document.getElementById("dailyNext");
+  if (nx) nx.addEventListener("click", nextDailySet);
+}
+// 5つ全部言えたら、続きの5つを今日の分に足す（言えなかったものは翌日へ持ち越し）
+function nextDailySet() {
+  const today = localDate(), st = dailyStatus(state.daily, today, dailyRoundNow());
+  if (st.done < st.picks.length || !st.more) return;
+  state.dailyRound = { d: today, n: st.round + 1, ts: Date.now() };
+  saveState(); syncSoon();
+  stopScript(); rebuildOrder(); render(); window.scrollTo(0, 0);
 }
 
 function filteredCards() {
   let cards = CARDS.map((c, i) => ({ ...c, _i: i }));
   if (state.category === "daily") {
-    const picks = dailyPick(state.daily, localDate());
+    const picks = dailyPick(state.daily, localDate(), dailyRoundNow());
     return picks.map(i => cards[i]);
   }
   if (state.category !== "all") cards = cards.filter(c => c.cat === state.category);
@@ -1558,6 +1635,7 @@ function renderRP(rp) {
   if (i === 0) {
     area.innerHTML = `<div class="rp-panel">
       <div class="rp-head"><b>ROLE PLAY CARD — DOCTOR</b><span>Card${rp.id}・${esc(rp.title)}</span></div>
+      <p class="rp-imp imp${rpImp(rp.id)}"><b>重要度 ${rpStars(rpImp(rp.id))}</b>${RP_IMP[rp.id] ? "　" + esc(RP_IMP[rp.id][1]) : ""}</p>
       <dl class="rp-row"><dt>SETTING</dt><dd>${esc(rp.setting)}</dd></dl>
       <dl class="rp-row"><dt>DOCTOR</dt><dd>${esc(rp.brief)}</dd></dl>
       <dl class="rp-row"><dt>TASK</dt><dd><ol>${rp.tasks.map(t => `<li>${esc(t)}</li>`).join("")}</ol></dd></dl>
@@ -1759,7 +1837,11 @@ const select = document.getElementById("categorySelect");
 const cats = [...new Set(CARDS.map(c => c.cat))];
 const PHRASE_OPTS = `<option value="all">すべてのカテゴリ (${CARDS.length})</option>` +
   cats.map(c => `<option value="${c}">${c} (${CARDS.filter(x => x.cat === c).length})</option>`).join("");
-const RP_OPTS = ROLEPLAYS.map(r => `<option value="rp:${r.id}">🎭 Card${r.id} ${r.title}</option>`).join("");
+const RP_GROUPS = [[3, "☆☆☆ まず覚える"], [2, "☆☆ 次に"], [1, "☆ 余裕があれば"], [0, "☆なし 後回しでよい"]];
+const RP_OPTS = RP_GROUPS.map(([n, label]) => `<optgroup label="${label}">` +
+  RP_SORTED.filter(r => rpImp(r.id) === n)
+    .map(r => `<option value="rp:${r.id}">${n ? rpStars(n) + " " : ""}Card${r.id} ${r.title}</option>`).join("") +
+  `</optgroup>`).join("");
 
 // ---- 下のタブ：📌今日／🗂フレーズ／🎭ロールプレイ／⚙️設定 ----
 // フレーズとロールプレイは、それぞれ最後に開いたものを覚えておく
@@ -1777,8 +1859,8 @@ function showTab(t) {
   document.getElementById("reviewModeBtn").hidden = t !== "phrases";
   if (t === "phrases" || t === "rp") select.innerHTML = t === "rp" ? RP_OPTS : PHRASE_OPTS;
   document.getElementById("tabHint").textContent =
-    t === "today" ? "⭐最優先から毎日5つ。言えなかったものは翌日も出ます"
-    : t === "rp" ? "カードを選んで、カード→会話の流れの順に練習"
+    t === "today" ? "⭐最優先から毎日5つ。全部言えたら次の5つへ進めます。言えなかったものは翌日も出ます"
+    : t === "rp" ? "☆の多いカードから。カード→会話の流れの順に練習"
     : t === "settings" ? "読み上げ・同期・記録"
     : "和文を見て英語で言ってみる → カードをタップして答え合わせ";
 }
@@ -1798,7 +1880,7 @@ function openTab(t) {
   stopScript();
   if (t === "settings") { showTab("settings"); renderSync(); renderSettingsStats(); window.scrollTo(0, 0); return; }
   const v = t === "today" ? "daily"
-    : t === "rp" ? (store.get("oet_last_rp") || "rp:" + ROLEPLAYS[0].id)
+    : t === "rp" ? (store.get("oet_last_rp") || "rp:" + RP_SORTED[0].id)
     : (store.get("oet_last_phrase") || "all");
   applySelection(v); rebuildOrder(); render(); window.scrollTo(0, 0);
 }
@@ -1820,7 +1902,7 @@ document.getElementById("reviewModeBtn").addEventListener("click", (e) => {
 });
 document.getElementById("resetBtn").addEventListener("click", () => {
   if (confirm("学習進捗（✓・要復習）をリセットしますか？" + (SY.token ? "\n同期している他の端末からも消えます。" : ""))) {
-    state.known = {}; state.review = {}; state.ts = {}; state.daily = {}; state.resetAt = Date.now();
+    state.known = {}; state.review = {}; state.ts = {}; state.daily = {}; state.dailyRound = { d: "", n: 0, ts: 0 }; state.resetAt = Date.now();
     saveState(); render(); renderSettingsStats(); syncNow();
   }
 });
