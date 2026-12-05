@@ -120,6 +120,37 @@
   .daily-bar.done { background: #dcfce7; color: #166534; }
   .daily-bar.rp-daily:not(.done) { background: #fef3c7; color: #92400e; }
   .daily-bar[hidden] { display: none; }
+  /* 📌今日タブ：5つの丸＋カード＋✓✗ を1画面に収める。進捗の大枠とロールプレイはカードの下へ */
+  .daily-bar .drow { display: flex; align-items: center; gap: 8px; width: 100%; flex-wrap: wrap; }
+  .daily-bar .dcount { margin-left: auto; font-weight: 700; }
+  .daily-bar .drow .btn { margin-left: 0; }
+  .dchips { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: 100%; }
+  .dchip { border: 2px solid #b2dfdb; background: #fff; border-radius: 12px; padding: 5px 0 4px; cursor: pointer;
+    font-family: inherit; color: var(--primary-dark); display: flex; flex-direction: column; align-items: center; line-height: 1.2; }
+  .dchip .dn { font-size: 1rem; font-weight: 700; }
+  .dchip .dk { font-size: 0.65rem; color: var(--text-sub); }
+  .dchip.k-new .dk { color: #b45309; font-weight: 700; }
+  .dchip.ok { background: var(--green); border-color: var(--green); color: #fff; }
+  .dchip.ng { background: #fee2e2; border-color: var(--red); color: var(--red); }
+  .dchip.ok .dk { color: #fff; }
+  .dchip.now { box-shadow: 0 0 0 3px var(--primary); border-color: var(--primary); }
+  .today .progress-wrap { display: none; }
+  .today #rpDailyBar { order: 2; margin-top: 16px; }
+  .today #overallBox { order: 3; margin-top: 4px; }
+  .today .card { min-height: 260px; }
+  /* ✓✗はカードの長さで位置が動かないよう、下のタブの上に固定する */
+  .today .nav { display: grid; grid-template-columns: 52px 1fr 1fr 52px; gap: 8px; margin: 0;
+    position: fixed; left: 50%; transform: translateX(-50%); width: 100%; max-width: 672px; z-index: 40;
+    bottom: calc(58px + env(safe-area-inset-bottom));
+    padding: 10px 16px 8px; background: linear-gradient(to bottom, rgba(240,244,248,0), var(--bg) 25%); }
+  .today { padding-bottom: 76px; }
+  /* 裏の答えが長いと枠が伸びるので、和文は上に寄せる（中央だと下の✓✗に隠れる） */
+  .today .card-front { justify-content: flex-start; padding-top: 72px; }
+  .today.ddone #knowBtn, .today.ddone #dontKnowBtn { visibility: hidden; }
+  .today .nav .btn { padding: 14px 0; font-size: 1rem; font-weight: 700; }
+  .today .nav .lbl { display: none; }
+  .today .btn-know { background: var(--green); color: #fff; }
+  .today .btn-dontknow { background: #fff; }
   .rp-imp { font-size: 0.8rem; line-height: 1.5; padding: 6px 10px; border-radius: 8px; margin: 0 0 10px;
     background: var(--bg); color: var(--text-sub); }
   .rp-imp b { color: var(--text); }
@@ -404,10 +435,10 @@
   <div class="card-area" id="cardArea"></div>
 
   <div class="nav">
-    <button class="btn" id="prevBtn">← 前へ</button>
+    <button class="btn" id="prevBtn" aria-label="前へ">←<span class="lbl"> 前へ</span></button>
     <button class="btn btn-dontknow" id="dontKnowBtn">✗ 要復習</button>
     <button class="btn btn-know" id="knowBtn">✓ 言えた</button>
-    <button class="btn" id="nextBtn">次へ →</button>
+    <button class="btn" id="nextBtn" aria-label="次へ"><span class="lbl">次へ </span>→</button>
   </div>
 </div>
 
@@ -1403,22 +1434,61 @@ function syncText() {
 // ============ 📌 今日の5フレーズ ============
 // ⭐最優先（ルール・禁止句カードを除く）を優先度の順に毎日5つ出す。
 // その日に「✓言えた」にならなかったもの（✗・未着手）は翌日も残り、空いた枠だけ次のフレーズで埋める。
-// 全部言えたら、言えた日が古いものから復習として戻ってくる。
-const DAILY_N = 5, DAILY_CAT = "⭐最優先";
+// ⭐最優先を全部1回以上やり終えたら（2026-12-05〜）、1セット＝⭐最優先の復習3つ＋次に覚える重要フレーズ2つ。
+//   復習は ✗の持ち越し → 言えた日が古い順。新規は NEXT_CATS の順（汎用フレーズ）。
+const DAILY_N = 5, DAILY_CAT = "⭐最優先", DAILY_REVIEW_N = 3, DAILY_NEW_N = 2;
+// 次に覚える重要フレーズ（汎用カテゴリ）の順番。採点項目の Relationship building と
+// Understanding the patient's perspective・Information giving に直結するものから
+const NEXT_CATS = ["共感・安心", "確認・理解", "説明", "説得・アドバイス", "治療拒否への対応", "悪い知らせ", "情報収集", "締めくくり", "導入・挨拶"];
 function localDate(d = new Date()) {
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
 function dailyPool() {
   return CARDS.map((c, i) => i).filter(i => CARDS[i].cat === DAILY_CAT && !/^\(/.test(CARDS[i].en));
 }
+function nextPool() {
+  const out = [];
+  for (const cat of NEXT_CATS) CARDS.forEach((c, i) => { if (c.cat === cat && !/^\(/.test(c.en)) out.push(i); });
+  return out;
+}
+// 今日印を付けたカードは、今日の最初の印より前の状態（b）で並べる。
+// こうしないと✓/✗を付けるたびに並びが変わり、5つの顔ぶれが入れ替わってしまう。
+// b の無い記録（2026-12-05より前の版で付けた印）は「今日初めて出た」とみなす（旧版と同じ並び）
+function dailyBase(r, today) {
+  r = r || {};
+  if (r.ok !== today && r.ng !== today) return r;
+  return r.b || {};
+}
+// ⭐最優先を全部1回以上（✓か✗）やり終えたら、復習3＋新規2の形に切り替える（純粋関数）
+function dailyMixMode(daily, today) {
+  const rec = (i) => dailyBase((daily || {})[cardKey(CARDS[i])], today);
+  const pool = dailyPool();
+  return pool.length > 0 && pool.every(i => rec(i).ok || rec(i).ng);
+}
 // その日に出す順番の全体（CARDSの添字）。記録だけから決まるので、端末が違っても同じ並びになる（純粋関数）
 function dailyList(daily, today) {
-  const rec = (i) => (daily || {})[cardKey(CARDS[i])] || {};
-  const pool = dailyPool();
-  const learned = (i) => rec(i).ok && rec(i).ok < today;   // 前日までに言えた
-  const fresh = pool.filter(i => !learned(i));               // 未習得・今日言えたもの（優先度の順）
-  const old = pool.filter(learned).sort((a, b) => rec(a).ok < rec(b).ok ? -1 : rec(a).ok > rec(b).ok ? 1 : a - b);
-  return fresh.concat(old);
+  const rec = (i) => dailyBase((daily || {})[cardKey(CARDS[i])], today);
+  const learned = (i) => !!rec(i).ok;
+  const byOk = (a, b) => rec(a).ok < rec(b).ok ? -1 : rec(a).ok > rec(b).ok ? 1 : a - b;
+  const order = (p) => p.filter(i => !learned(i)).concat(p.filter(learned).sort(byOk));
+  const rv = order(dailyPool());
+  if (!dailyMixMode(daily, today)) return rv;
+  const nw = order(nextPool());
+  const out = [];
+  let r = 0, n = 0;
+  while (r < rv.length || n < nw.length) {
+    let tr = Math.min(DAILY_REVIEW_N, rv.length - r), tn = Math.min(DAILY_NEW_N, nw.length - n);
+    if (tr < DAILY_REVIEW_N) tn = Math.min(DAILY_N - tr, nw.length - n);   // 片方が尽きたらもう片方で5つに
+    if (tn < DAILY_NEW_N) tr = Math.min(DAILY_N - tn, rv.length - r);
+    out.push(...rv.slice(r, r + tr), ...nw.slice(n, n + tn));
+    r += tr; n += tn;
+  }
+  return out;
+}
+// 5つの中での役割：⭐最優先の復習／新しく覚えるフレーズ／一巡した汎用フレーズの復習（純粋関数）
+function dailyKind(i, daily, today) {
+  if (CARDS[i].cat === DAILY_CAT) return dailyMixMode(daily, today) ? "review" : "main";
+  return dailyBase((daily || {})[cardKey(CARDS[i])], today).ok ? "review2" : "new";
 }
 // その日の round セット目（0始まり）の5つ。今日言えたものは今日のうちは並びに残るので、
 // 1セット目を言い終えてから「次の5つへ」を押すと、その続きの5つが出る
@@ -1429,19 +1499,24 @@ function dailyRoundOf(r, today) { return r && r.d === today ? r.n || 0 : 0; }
 function dailyRoundNow() { return dailyRoundOf(state.dailyRound, localDate()); }
 // 前の日に✗だったもの＝持ち越し（純粋関数）
 function dailyCarried(r, today) { return !!(r && r.ng && r.ng < today && !(r.ok && r.ok >= r.ng)); }
+// 今日✓か✗を付けたか
+function dailyMarked(r, today) { return !!(r && (r.ok === today || r.ng === today)); }
 function dailyStatus(daily, today, round = 0) {
   const picks = dailyPick(daily, today, round);
   const rec = (i) => (daily || {})[cardKey(CARDS[i])] || {};
   return {
     picks,
     done: picks.filter(i => rec(i).ok === today).length,
+    ng: picks.filter(i => rec(i).ng === today && rec(i).ok !== today).length,
+    marked: picks.filter(i => dailyMarked(rec(i), today)).length,
     carried: picks.filter(i => dailyCarried(rec(i), today)).length,
     round,
     more: dailyList(daily, today).length > (round + 1) * DAILY_N,   // 次の5つがあるか
-    todayOk: dailyPool().filter(i => rec(i).ok === today).length,   // 今日言えた合計
+    todayOk: dailyPool().concat(nextPool()).filter(i => rec(i).ok === today).length,   // 今日言えた合計
   };
 }
 // ⭐最優先の全体の暗記進捗（純粋関数）。最後の印が✓＝暗記済み、✗＝まだ言えない、記録なし＝未着手
+// next: 次に覚える重要フレーズの進捗
 function dailyOverall(daily, today, round = 0) {
   const pool = dailyPool();
   const rec = (i) => (daily || {})[cardKey(CARDS[i])] || {};
@@ -1449,16 +1524,32 @@ function dailyOverall(daily, today, round = 0) {
   const ng = pool.filter(i => !rec(i).ok && rec(i).ng).length;
   const total = pool.length, remaining = total - learned;
   // 今日まだ言えていない今日の5つ以外に、明日以降に回るぶん（毎日5つで最短何日か）
-  const leftToday = dailyStatus(daily, today, round).picks.filter(i => !rec(i).ok).length;
+  const leftToday = dailyStatus(daily, today, round).picks.filter(i => CARDS[i].cat === DAILY_CAT && !rec(i).ok).length;
   const days = Math.ceil(Math.max(0, remaining - leftToday) / DAILY_N) + (leftToday ? 1 : 0);
-  return { total, learned, ng, untouched: total - learned - ng, remaining, pct: total ? Math.round(learned / total * 100) : 0, days };
+  const np = nextPool(), nl = np.filter(i => rec(i).ok).length, nng = np.filter(i => !rec(i).ok && rec(i).ng).length;
+  const next = { total: np.length, learned: nl, ng: nng, days: Math.ceil((np.length - nl) / DAILY_NEW_N) };
+  return { total, learned, ng, untouched: total - learned - ng, remaining, pct: total ? Math.round(learned / total * 100) : 0, days,
+    mix: dailyMixMode(daily, today), next };
 }
 function renderOverall() {
   const box = document.getElementById("overallBox");
   const o = dailyOverall(state.daily, localDate(), dailyRoundNow());
-  const w = (n) => o.total ? (n / o.total * 100).toFixed(1) + "%" : "0%";
+  const meter = (ok, ng, tot, label) => {
+    const w = (n) => tot ? (n / tot * 100).toFixed(1) + "%" : "0%";
+    return `<div class="meter" role="img" aria-label="${label} ${ok} / ${tot}"><i class="m-ok" style="width:${w(ok)}"></i><i class="m-ng" style="width:${w(ng)}"></i></div>`;
+  };
+  if (o.mix) {
+    const x = o.next;
+    box.innerHTML = `<div class="row"><b>🆕 次の重要フレーズ</b><span class="sub" style="margin-left:auto">${x.learned} / ${x.total}</span></div>
+      ${meter(x.learned, x.ng, x.total, "言えた")}
+      <div class="sub">毎日2つずつ。全部終わるまで最短あと ${x.days} 日</div>
+      <div class="row" style="margin-top:8px"><b>🔁 ⭐最優先の復習</b><span class="sub" style="margin-left:auto">${o.learned} / ${o.total}</span></div>
+      ${meter(o.learned, o.ng, o.total, "暗記済み")}
+      <div class="sub">毎日3つ、言えた日が古い順に。✗は翌日も出ます</div>`;
+    return;
+  }
   box.innerHTML = `<div class="row"><b>📚 ⭐最優先フレーズの暗記</b><span class="sub" style="margin-left:auto">${o.pct}%</span></div>
-    <div class="meter" role="img" aria-label="暗記済み ${o.learned} / ${o.total}"><i class="m-ok" style="width:${w(o.learned)}"></i><i class="m-ng" style="width:${w(o.ng)}"></i></div>
+    ${meter(o.learned, o.ng, o.total, "暗記済み")}
     <div class="row"><span class="big">${o.learned}</span><span>/ ${o.total} 暗記済み</span>
       <span class="sub">✗まだ ${o.ng}・未着手 ${o.untouched}</span></div>
     <div class="sub" style="margin-top:4px">${o.remaining ? `残り ${o.remaining}。毎日5つ全部言えれば、最短あと ${o.days} 日で一周` : "🎉 全部暗記済み。これからは言えた日が古い順に復習が出ます"}</div>`;
@@ -1470,33 +1561,57 @@ function recordDaily(c, ok) {
   const shown = dailyList(state.daily, today).slice(0, (dailyRoundNow() + 1) * DAILY_N);
   if (!shown.some(i => CARDS[i] === c)) return;
   const k = cardKey(c), prev = state.daily[k] || {};
-  state.daily[k] = ok ? { ok: today, ng: prev.ng || "", ts: Date.now() } : { ok: "", ng: today, ts: Date.now() };
+  // 今日の最初の印の前の状態を b に残す（並びを1日固定するため）
+  const base = dailyMarked(prev, today) ? dailyBase(prev, today) : { ok: prev.ok || "", ng: prev.ng || "" };
+  const b = { ok: base.ok || "", ng: base.ng || "" };
+  state.daily[k] = ok ? { ok: today, ng: prev.ng || "", b, ts: Date.now() } : { ok: "", ng: today, b, ts: Date.now() };
 }
 let dailyDay = localDate();
+const KIND_LABEL = { main: "⭐", review: "復習", review2: "復習", new: "新規" };
 function renderDailyBar() {
   const bar = document.getElementById("dailyBar");
-  const st = dailyStatus(state.daily, localDate(), dailyRoundNow());
+  const today = localDate();
+  const st = dailyStatus(state.daily, today, dailyRoundNow());
   const all = st.picks.length > 0 && st.done >= st.picks.length;
   const inToday = state.category === "daily";
   bar.className = "daily-bar" + (all ? " done" : "");
-  bar.innerHTML = `<b>📌 今日の5フレーズ${st.round ? `（${st.round + 1}セット目）` : ""}</b>` +
-    `<span>${all ? "🎉 完了" : "✓ " + st.done + " / " + st.picks.length}</span>` +
-    (st.carried ? `<span class="sub">うち前回✗の持ち越し ${st.carried}</span>` : "") +
-    (st.round ? `<span class="sub">今日 ✓ 合計 ${st.todayOk}</span>` : "") +
-    (!inToday ? `<button class="btn" id="dailyGo">${all ? "見直す" : "始める"}</button>`
-      : all && st.more ? `<button class="btn primary" id="dailyNext">次の5つへ ▶</button>` : "");
+  const mix = dailyMixMode(state.daily, today);
+  const chips = st.picks.map((i, n) => {
+    const r = state.daily[cardKey(CARDS[i])] || {};
+    const cls = r.ok === today ? "ok" : r.ng === today ? "ng" : "";
+    const now = inToday && state.index === n ? " now" : "";
+    const kind = dailyKind(i, state.daily, today);
+    return `<button class="dchip ${cls}${now} k-${kind}" data-n="${n}" aria-label="${n + 1}つ目">` +
+      `<span class="dn">${cls === "ok" ? "✓" : cls === "ng" ? "✗" : n + 1}</span><span class="dk">${KIND_LABEL[kind]}</span></button>`;
+  }).join("");
+  bar.innerHTML = `<div class="drow"><b>📌 今日の5フレーズ${st.round ? `（${st.round + 1}セット目）` : ""}</b>` +
+    `<span class="sub">${mix ? "復習3＋新規2" : "⭐最優先"}</span>` +
+    `<span class="dcount">${all ? "🎉 完了" : "✓ " + st.done + " / " + st.picks.length}</span>` +
+    (!inToday ? `<button class="btn" id="dailyGo">${all ? "見直す" : "始める"}</button>` : "") + `</div>` +
+    (inToday ? `<div class="dchips">${chips}</div>` : "") +
+    (st.round && inToday ? `<div class="sub">今日 ✓ 合計 ${st.todayOk}</div>` : "");
   const go = document.getElementById("dailyGo");
   if (go) go.addEventListener("click", () => openTab("today"));
-  const nx = document.getElementById("dailyNext");
-  if (nx) nx.addEventListener("click", nextDailySet);
+  bar.querySelectorAll(".dchip").forEach(b => b.addEventListener("click", () => {
+    stopScript(); state.index = +b.dataset.n; state.flipped = false; render();
+  }));
 }
-// 5つ全部言えたら、続きの5つを今日の分に足す（言えなかったものは翌日へ持ち越し）
+// 5つ全部に印を付けたら、続きの5つを今日の分に足す（✗は翌日へ持ち越し）
 function nextDailySet() {
   const today = localDate(), st = dailyStatus(state.daily, today, dailyRoundNow());
-  if (st.done < st.picks.length || !st.more) return;
+  if (st.marked < st.picks.length || !st.more) return;
   state.dailyRound = { d: today, n: st.round + 1, ts: Date.now() };
   saveState(); syncSoon();
   stopScript(); rebuildOrder(); render(); window.scrollTo(0, 0);
+}
+// 今日の5つで、まだ印を付けていない最初の位置（全部済みなら5＝完了画面）
+function dailyFirstOpen(from = 0) {
+  const today = localDate(), n = state.order.length;
+  for (let k = 0; k < n; k++) {
+    const j = (from + k) % n;
+    if (!dailyMarked(state.daily[cardKey(CARDS[state.order[j]])], today)) return j;
+  }
+  return n;
 }
 
 // ============ 🎭 今日のロールプレイ ============
@@ -1603,7 +1718,7 @@ function rebuildOrder(shuffle = false) {
       [state.order[i], state.order[j]] = [state.order[j], state.order[i]];
     }
   }
-  state.index = 0;
+  state.index = state.category === "daily" && !shuffle ? dailyFirstOpen(0) : 0;
   state.flipped = false;
 }
 
@@ -1832,6 +1947,10 @@ function render() {
   document.getElementById("statsText").innerHTML =
     `<span class="known">✓ ${knownCount}</span>　<span class="review">⭐ 要復習 ${reviewCount}</span>`;
 
+  const inDaily = state.category === "daily";
+  const ddone = inDaily && total > 0 && state.index >= total;
+  document.getElementById("studyView").classList.toggle("ddone", ddone);
+  if (ddone) { renderDailyDone(area); return; }
   if (!card) {
     area.innerHTML = `<div class="done-msg">
       <h2>カードがありません</h2>
@@ -1845,17 +1964,16 @@ function render() {
   // 長い文は中央揃えだと行頭がばらついて読みにくいので左揃えに切り替える
   const frontAlign = card.jp.length > 45 ? " align-left" : "";
   const backAlign = (card.en.length > 90 || card.note) ? " align-left" : "";
-  const inDaily = state.category === "daily";
   const drec = state.daily[cardKey(card)];
   const dtag = !inDaily ? "" : drec && drec.ok === localDate() ? `<span class="carry-tag" style="background:#dcfce7;color:#166534">✓ 今日言えた</span>`
     : dailyCarried(drec, localDate()) ? `<span class="carry-tag">🔁 前回✗の持ち越し</span>` : "";
   area.innerHTML = `
     <div class="card ${state.flipped ? "flipped" : ""}" id="theCard">
       <div class="card-face card-front${frontAlign}">
-        <span class="category-tag">${inDaily ? "📌 今日の5フレーズ" : card.cat}</span>
-        <span class="face-label">日本語 → 英語で言ってみよう</span>
+        <span class="category-tag">${inDaily ? dailyTag(card) : card.cat}</span>
+        <span class="face-label">${inDaily ? `${state.index + 1} / ${total}` : "日本語 → 英語で言ってみよう"}</span>
         ${dtag}<p class="jp-text">${jp}</p>
-        <p class="hint">クリック or Space で答えを表示</p>
+        <p class="hint">タップで答えを表示</p>
       </div>
       <div class="card-face card-back${backAlign}">
         <span class="category-tag">${card.cat}</span>
@@ -1882,7 +2000,40 @@ function flip() {
   el.classList.toggle("flipped", state.flipped);
 }
 
+// 今日の5フレーズ：印を付けたら、まだ印の無い次のカードへ。全部済んだら完了画面
+function afterDailyMark() {
+  stopScript(); state.flipped = false;
+  state.index = dailyFirstOpen(state.index + 1);
+  render(); window.scrollTo(0, 0);
+}
+function dailyTag(card) {
+  const i = CARDS.indexOf(card), k = dailyKind(i, state.daily, localDate());
+  return k === "new" ? "🆕 新規・" + card.cat : k === "review2" ? "🔁 復習・" + card.cat : k === "review" ? "🔁 ⭐最優先の復習" : "⭐最優先";
+}
+function renderDailyDone(area) {
+  const st = dailyStatus(state.daily, localDate(), dailyRoundNow());
+  area.innerHTML = `<div class="done-msg daily-done">
+      <h2>🎉 今日の5つ、おしまい</h2>
+      <p>✓ 言えた ${st.done}${st.ng ? `　✗ まだ ${st.ng}（明日も出ます）` : ""}</p>
+      <div class="rp-actions">
+        ${st.more ? `<button class="btn primary" id="ddNext">次の5つへ ▶</button>` : ""}
+        ${st.ng ? `<button class="btn" id="ddNg">✗ だけもう一度</button>` : ""}
+        <button class="btn" id="ddAgain">最初から見直す</button>
+      </div>
+    </div>`;
+  const today = localDate();
+  const nx = document.getElementById("ddNext");
+  if (nx) nx.addEventListener("click", nextDailySet);
+  const ng = document.getElementById("ddNg");
+  if (ng) ng.addEventListener("click", () => {
+    state.index = state.order.findIndex(i => { const r = state.daily[cardKey(CARDS[i])] || {}; return r.ng === today && r.ok !== today; });
+    state.flipped = false; render(); window.scrollTo(0, 0);
+  });
+  document.getElementById("ddAgain").addEventListener("click", () => { state.index = 0; state.flipped = false; render(); window.scrollTo(0, 0); });
+}
+
 function next() {
+  if (state.category === "daily" && !currentRP() && state.index === state.order.length - 1) { stopScript(); state.index++; state.flipped = false; render(); return; }
   if (state.index < state.order.length - 1) { stopScript(); state.index++; state.flipped = false; render(); }
 }
 function prev() {
@@ -1896,6 +2047,7 @@ function markKnown() {
   state.ts[k] = Date.now();
   recordDaily(c, true);
   saveState(); syncSoon();
+  if (state.category === "daily" && !currentRP()) { afterDailyMark(); return; }
   next(); render();
 }
 function markReview() {
@@ -1906,6 +2058,7 @@ function markReview() {
   state.ts[k] = Date.now();
   recordDaily(c, false);
   saveState(); syncSoon();
+  if (state.category === "daily" && !currentRP()) { afterDailyMark(); return; }
   next(); render();
 }
 
@@ -1949,6 +2102,7 @@ function showTab(t) {
   tab = t;
   document.querySelectorAll("#tabbar button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   document.getElementById("studyView").hidden = t === "settings";
+  document.getElementById("studyView").classList.toggle("today", t === "today");
   document.getElementById("settingsView").hidden = t !== "settings";
   document.getElementById("overallBox").hidden = t !== "today";
   document.getElementById("dailyBar").hidden = t !== "today";
@@ -1957,7 +2111,7 @@ function showTab(t) {
   document.getElementById("reviewModeBtn").hidden = t !== "phrases";
   if (t === "phrases" || t === "rp") select.innerHTML = t === "rp" ? RP_OPTS : PHRASE_OPTS;
   document.getElementById("tabHint").textContent =
-    t === "today" ? "毎日 ⭐最優先5つ＋ロールプレイ1枚。言えたら次へ進めます。言えなかったものは翌日も出ます"
+    t === "today" ? "英語で言う → タップで答え → ✓か✗"
     : t === "rp" ? "☆の多いカードから。カード→会話の流れの順に練習"
     : t === "settings" ? "読み上げ・同期・記録"
     : "和文を見て英語で言ってみる → カードをタップして答え合わせ";

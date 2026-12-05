@@ -180,3 +180,95 @@ test('同期: 何セット目かは新しい日付・同じ日なら進んでい
   assert.equal(norm(a.mergeRound({ d: '2026-11-15', n: 1 }, undefined)).n, 1);
   assert.ok(norm(a.syncDoc()).dailyRound);
 });
+
+// ---- 2026-12-05〜 ⭐最優先を一巡したら「復習3＋新規2」 ----
+const allLearned = (a, day = '2026-12-01') => {
+  const cards = a.$('CARDS'), d = {};
+  pool(a).forEach((i, n) => { d[a.cardKey(cards[i])] = { ok: n < 10 ? '2026-11-20' : day, ng: '', ts: n }; });
+  return d;
+};
+const cat = (a, i) => norm(a.$('CARDS'))[i].cat;
+
+test('⭐最優先を全部やり終えたら、1セット＝⭐最優先の復習3つ＋新規2つ', () => {
+  const a = at('2026-12-06');
+  const daily = allLearned(a);
+  assert.ok(a.dailyMixMode(daily, '2026-12-06'));
+  const got = norm(a.dailyPick(daily, '2026-12-06'));
+  assert.equal(got.length, 5);
+  assert.deepEqual(got.slice(0, 3), pool(a).slice(0, 3), '復習は言えた日が古い順');
+  const np = norm(a.nextPool());
+  assert.deepEqual(got.slice(3), np.slice(0, 2), '新規は重要フレーズの先頭から');
+  assert.ok(got.slice(3).every(i => cat(a, i) !== '⭐最優先'));
+  // 2セット目は次の復習3つ＋次の新規2つ
+  const s2 = norm(a.dailyPick(daily, '2026-12-06', 1));
+  assert.deepEqual(s2, [...pool(a).slice(3, 6), ...np.slice(2, 4)]);
+});
+
+test('まだ⭐最優先に未着手があるうちは今まで通り⭐最優先だけ', () => {
+  const a = at('2026-12-06');
+  const daily = allLearned(a);
+  delete daily[a.cardKey(a.$('CARDS')[pool(a)[20]])];
+  assert.ok(!a.dailyMixMode(daily, '2026-12-06'));
+  assert.ok(norm(a.dailyPick(daily, '2026-12-06')).every(i => cat(a, i) === '⭐最優先'));
+});
+
+test('重要フレーズは汎用カテゴリだけ・ルールカードは除く・カードの重複なし', () => {
+  const a = at('2026-12-06');
+  const np = norm(a.nextPool()), cards = norm(a.$('CARDS'));
+  assert.ok(np.length >= 50);
+  assert.ok(np.every(i => a.$('NEXT_CATS').includes(cards[i].cat) && !cards[i].en.startsWith('(')));
+  assert.equal(new Set(np).size, np.length);
+});
+
+test('新規で✓は翌日から出ず、✗と復習で✗は翌日も出る', () => {
+  const a = at('2026-12-06');
+  a.$(`state.daily = ${JSON.stringify(allLearned(a))}; state.category = "daily"; state.rp = null; rebuildOrder()`);
+  const set = norm(a.$('state.order'));
+  a.markReview();            // 復習1 ✗
+  a.markKnown(); a.markKnown();
+  a.markKnown();             // 新規1 ✓
+  a.markReview();            // 新規2 ✗
+  const d = norm(a.$('state.daily'));
+  const b = at('2026-12-07');
+  const next = norm(b.dailyPick(d, '2026-12-07'));
+  assert.ok(next.includes(set[0]), '復習で✗が翌日に出ない');
+  assert.ok(next.includes(set[4]), '新規で✗が翌日に出ない');
+  assert.ok(!next.includes(set[3]) && !next.includes(set[1]), '言えたものが翌日も出た');
+  assert.ok(b.dailyMixMode(d, '2026-12-07'), '✗が1つあっても復習3＋新規2のまま');
+});
+
+test('同じ日のうちは印を付けても5つの顔ぶれが変わらない（復習3＋新規2）', () => {
+  const a = at('2026-12-06');
+  a.$(`state.daily = ${JSON.stringify(allLearned(a))}; state.category = "daily"; state.rp = null; rebuildOrder()`);
+  const before = norm(a.$('state.order'));
+  a.markReview(); a.markKnown(); a.markReview(); a.markKnown(); a.markKnown();
+  assert.deepEqual(norm(a.dailyPick(a.$('state.daily'), '2026-12-06')), before);
+  // 開き直しても同じ・全部済みなら完了画面（index=5）
+  const b = assertLoads({ today: '2026-12-06T20:00:00+09:00', storage: { oet_flashcards_v1: a.$('store.get(LS_KEY)'), oet_last_cat: 'daily' } });
+  assert.deepEqual(norm(b.$('state.order')), before);
+  assert.equal(b.$('state.index'), 5);
+});
+
+test('印を付けたら、まだ印の無い次のカードへ進み、5つ済んだら完了画面・次の5つへ', () => {
+  const a = at('2026-12-06');
+  a.$(`state.daily = ${JSON.stringify(allLearned(a))}; state.category = "daily"; state.rp = null; rebuildOrder()`);
+  a.$('state.index = 2'); a.markKnown();
+  assert.equal(a.$('state.index'), 3);
+  a.markKnown(); a.markReview();          // 3,4 → 先頭に戻って 0
+  assert.equal(a.$('state.index'), 0);
+  a.markKnown(); a.markKnown();
+  assert.equal(a.$('state.index'), 5, '完了画面にならない');
+  a.$('render()');
+  a.nextDailySet();                        // ✗があっても5つ印を付ければ次へ
+  assert.equal(a.$('dailyRoundNow()'), 1);
+  assert.equal(a.$('state.index'), 0);
+});
+
+test('一巡後の全体進捗に重要フレーズの数が出る', () => {
+  const a = at('2026-12-06');
+  const o = norm(a.dailyOverall(allLearned(a), '2026-12-06'));
+  assert.ok(o.mix);
+  assert.equal(o.next.total, norm(a.nextPool()).length);
+  assert.equal(o.next.learned, 0);
+  assert.equal(o.remaining, 0);
+});
