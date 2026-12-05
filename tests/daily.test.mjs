@@ -272,3 +272,13 @@ test('一巡後の全体進捗に重要フレーズの数が出る', () => {
   assert.equal(o.next.learned, 0);
   assert.equal(o.remaining, 0);
 });
+
+test('最後のカードで→を押しても、未回答が残っていれば完了画面にならない', () => {
+  const a = at('2026-12-06');
+  a.$(`state.daily = ${JSON.stringify(allLearned(a))}; state.category = "daily"; state.rp = null; rebuildOrder()`);
+  a.$('state.index = 4'); a.next();
+  assert.equal(a.$('state.index'), 4);
+  for (let n = 0; n < 5; n++) a.markKnown();
+  a.$('state.index = 4'); a.next();
+  assert.equal(a.$('state.index'), 5);
+});

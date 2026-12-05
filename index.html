@@ -2033,7 +2033,11 @@ function renderDailyDone(area) {
 }
 
 function next() {
-  if (state.category === "daily" && !currentRP() && state.index === state.order.length - 1) { stopScript(); state.index++; state.flipped = false; render(); return; }
+  // 今日の5つの最後で→：全部に印があれば完了画面へ（未回答が残っていれば動かない）
+  if (state.category === "daily" && !currentRP() && state.index === state.order.length - 1) {
+    if (dailyFirstOpen(0) >= state.order.length) { stopScript(); state.index++; state.flipped = false; render(); }
+    return;
+  }
   if (state.index < state.order.length - 1) { stopScript(); state.index++; state.flipped = false; render(); }
 }
 function prev() {
