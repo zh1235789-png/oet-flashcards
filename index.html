@@ -1305,8 +1305,16 @@ let state = {
 function cardKey(c) { return c.cat + "::" + c.jp; }
 
 function loadState() {
+  const raw = store.get(LS_KEY);
+  let saved = null;
+  try { saved = JSON.parse(raw); } catch (e) { saved = null; }
+  // 読めない記録で空のまま始めると、次の印で全記録が上書きされる。元の文字列を退避して知らせる（2026-12-14）
+  if (raw != null && !(saved && typeof saved === "object")) {
+    store.set(LS_KEY + ".broken-" + Date.now(), raw);
+    setTimeout(() => { try { alert("保存データが読めなかったので、空の状態で始めました。元のデータはこの端末内に別名で退避してあります。（" + LS_KEY + ".broken-…）同期をオンにしていれば Gist から戻ります。"); } catch (e) {} }, 0);
+    return;
+  }
   try {
-    const saved = JSON.parse(store.get(LS_KEY));
     if (saved) {
       state.known = saved.known || {}; state.review = saved.review || {};
       state.ts = saved.ts || {}; state.resetAt = saved.resetAt || 0;
