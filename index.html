@@ -1310,7 +1310,9 @@ function loadState() {
   try { saved = JSON.parse(raw); } catch (e) { saved = null; }
   // 読めない記録で空のまま始めると、次の印で全記録が上書きされる。元の文字列を退避して知らせる（2026-12-14）
   if (raw != null && !(saved && typeof saved === "object")) {
-    store.set(LS_KEY + ".broken-" + Date.now(), raw);
+    const bk = LS_KEY + ".broken-" + Date.now();
+    store.set(bk, raw);
+    if (store.get(bk) !== raw) store.blocked = true;   // 退避できなかったら上書きしない
     setTimeout(() => { try { alert("保存データが読めなかったので、空の状態で始めました。元のデータはこの端末内に別名で退避してあります。（" + LS_KEY + ".broken-…）同期をオンにしていれば Gist から戻ります。"); } catch (e) {} }, 0);
     return;
   }
@@ -1330,6 +1332,7 @@ function loadState() {
   } catch (e) {}
 }
 function saveState() {
+  if (store.blocked) return;
   store.set(LS_KEY, JSON.stringify({ known: state.known, review: state.review, ts: state.ts, resetAt: state.resetAt, daily: state.daily, dailyRound: state.dailyRound, rpDaily: state.rpDaily, rpRound: state.rpRound }));
 }
 
